@@ -45,6 +45,11 @@ all sources every 8 hours.
   the background as well.
 - `GET /api/events?withCoords=true` filters to events that have lat/lng,
   used by the map page.
+- The map page supports a **Near me** mode: it requests browser
+  geolocation, drops a pulsing user marker, draws a radius circle, and
+  filters / sorts events client-side via the haversine formula. Radius
+  is selectable (50 / 100 / 250 / 500 / 1000 km / any). A side panel
+  lists the 5 closest events.
 
 ## Scraping
 
