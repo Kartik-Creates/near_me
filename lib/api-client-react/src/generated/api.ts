@@ -26,8 +26,10 @@ import type {
   GetUpcomingDeadlinesParams,
   HealthStatus,
   ListEventsParams,
+  ListNearbyEventsParams,
   ListScrapeJobs200,
   ListScrapeJobsParams,
+  NearbyEventsResponse,
   ScrapeRequest,
   ScrapeResult,
   StatsOverview,
@@ -289,6 +291,103 @@ export function useListEvents<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getListEventsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List events within a radius of a point (haversine SQL)
+ */
+export const getListNearbyEventsUrl = (params: ListNearbyEventsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/events/nearby?${stringifiedParams}`
+    : `/api/events/nearby`;
+};
+
+export const listNearbyEvents = async (
+  params: ListNearbyEventsParams,
+  options?: RequestInit,
+): Promise<NearbyEventsResponse> => {
+  return customFetch<NearbyEventsResponse>(getListNearbyEventsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListNearbyEventsQueryKey = (
+  params?: ListNearbyEventsParams,
+) => {
+  return [`/api/events/nearby`, ...(params ? [params] : [])] as const;
+};
+
+export const getListNearbyEventsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listNearbyEvents>>,
+  TError = ErrorType<ApiError>,
+>(
+  params: ListNearbyEventsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listNearbyEvents>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListNearbyEventsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listNearbyEvents>>
+  > = ({ signal }) => listNearbyEvents(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listNearbyEvents>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListNearbyEventsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listNearbyEvents>>
+>;
+export type ListNearbyEventsQueryError = ErrorType<ApiError>;
+
+/**
+ * @summary List events within a radius of a point (haversine SQL)
+ */
+
+export function useListNearbyEvents<
+  TData = Awaited<ReturnType<typeof listNearbyEvents>>,
+  TError = ErrorType<ApiError>,
+>(
+  params: ListNearbyEventsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listNearbyEvents>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListNearbyEventsQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

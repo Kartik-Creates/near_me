@@ -1,0 +1,271 @@
+🧠 MASTER FIX + UPGRADE PROMPT (Map + Scraper + UI Stability)
+
+You are working on an existing Node.js + Express + PostgreSQL event aggregation platform.
+
+The system already includes:
+
+Event scraping (Devpost, Devfolio, partially Unstop)
+Map view using Leaflet + OpenStreetMap
+Geocoding via Nominatim
+🚨 FIX ALL CURRENT ISSUES + ADD FEATURES
+🧩 1. FIX: MAP DUPLICATION / INFINITE TILE REPEAT
+❌ Problem:
+
+Map repeats infinitely when zooming out (world wrapping issue)
+
+✅ Fix:
+
+Update Leaflet tile config:
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors',
+  noWrap: true,
+  maxBounds: [
+    [-90, -180],
+    [90, 180]
+  ],
+  maxZoom: 18,
+  minZoom: 2
+}).addTo(map);
+
+map.setMaxBounds([
+  [-90, -180],
+  [90, 180]
+]);
+🧩 2. ADD: RADIUS-BASED EVENT FILTER (10km / 25km / 50km)
+🎯 Goal:
+
+User selects radius → map shows nearby event markers
+
+🔧 Backend: Add Distance Calculation
+
+Use Haversine formula in PostgreSQL:
+
+SELECT *,
+(
+  6371 * acos(
+    cos(radians($1)) *
+    cos(radians(latitude)) *
+    cos(radians(longitude) - radians($2)) +
+    sin(radians($1)) *
+    sin(radians(latitude))
+  )
+) AS distance
+FROM events
+WHERE latitude IS NOT NULL
+HAVING distance < $3
+ORDER BY distance;
+
+Where:
+
+$1 = user latitude
+$2 = user longitude
+$3 = radius (10 / 25 / 50)
+🔧 API:
+GET /events/nearby?lat=xx&lng=xx&radius=10
+🎨 Frontend:
+
+Add dropdown:
+
+<select id="radius">
+  <option value="10">10 km</option>
+  <option value="25">25 km</option>
+  <option value="50">50 km</option>
+</select>
+JS:
+async function loadNearbyEvents(lat, lng, radius) {
+  const res = await fetch(`/events/nearby?lat=${lat}&lng=${lng}&radius=${radius}`);
+  const events = await res.json();
+
+  clearMarkers();
+
+  events.forEach(event => {
+    addMarker(event);
+  });
+}
+🧩 3. FIX: MARKERS NOT MATCHING EVENTS (MAP CRAWLER ISSUE)
+❌ Problem:
+
+Dots not aligning with actual event data
+
+✅ Fix:
+
+Ensure:
+
+✔ Coordinates stored during scraping:
+if (event.location && !event.latitude) {
+  const coords = await geocodeLocation(event.location);
+  event.latitude = coords.lat;
+  event.longitude = coords.lon;
+}
+✔ Validate before inserting:
+if (!coords || !coords.lat || !coords.lon) return;
+✔ Fix frontend rendering:
+function addMarker(event) {
+  if (!event.latitude || !event.longitude) return;
+
+  const marker = L.marker([event.latitude, event.longitude])
+    .addTo(map)
+    .bindPopup(`
+      <b>${event.title}</b><br/>
+      ${event.location}<br/>
+      <a href="${event.url}" target="_blank">View Event</a>
+    `);
+
+  markers.push(marker);
+}
+🧩 4. FIX: DATE INPUT NOT WORKING
+❌ Problem:
+
+Date not selectable while adding event
+
+✅ Fix:
+✔ HTML:
+<input type="date" id="eventDate" name="date" required />
+✔ Backend validation:
+const eventDate = new Date(req.body.date);
+if (isNaN(eventDate)) {
+  return res.status(400).json({ error: "Invalid date" });
+}
+✔ PostgreSQL:
+
+Ensure column type:
+
+event_date DATE
+🧩 5. FIX: UNSTOP SCRAPER (CRITICAL)
+❌ Problem:
+
+Unstop links redirect to error page:
+“It seems you have taken a wrong turn”
+
+🔥 Root Cause:
+
+Unstop uses:
+
+Dynamic rendering
+Anti-bot protection
+Session-based navigation
+✅ FIX: USE PLAYWRIGHT (MANDATORY)
+
+Install:
+
+npm install playwright
+Create:
+
+/scrapers/unstopScraper.js
+
+Implementation:
+const { chromium } = require('playwright');
+
+async function scrapeUnstop() {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+
+  await page.goto('https://unstop.com/competitions?oppstatus=open', {
+    waitUntil: 'networkidle'
+  });
+
+  await page.waitForSelector('.opportunity-card');
+
+  const events = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll('.opportunity-card')).map(card => ({
+      title: card.querySelector('.title')?.innerText,
+      url: card.querySelector('a')?.href,
+      location: card.querySelector('.location')?.innerText
+    }));
+  });
+
+  await browser.close();
+  return events;
+}
+⚠️ IMPORTANT:
+Do NOT use Axios for Unstop
+Always use browser automation
+🧩 6. EXPAND EVENT SOURCES (IMPORTANT UPGRADE)
+
+Currently only:
+
+Devpost
+Devfolio
+Unstop
+➕ ADD THESE SOURCES:
+1. HackerEarth
+
+👉 https://www.hackerearth.com/challenges/
+
+2. Eventbrite
+
+👉 https://www.eventbrite.com/d/online/all-events/
+
+3. Meetup
+
+👉 https://www.meetup.com/find/
+
+4. MLH
+
+👉 https://mlh.io/seasons/2026/events
+
+🧠 Scraping Strategy:
+Platform	Method
+Devpost	Axios + Cheerio
+Devfolio	Axios
+Unstop	Playwright
+HackerEarth	Axios
+Eventbrite	Playwright
+Meetup	Playwright
+🧩 7. MAP MARKER CLUSTERING (PERFORMANCE FIX)
+
+Install:
+
+npm install leaflet.markercluster
+Use:
+const markers = L.markerClusterGroup();
+
+events.forEach(event => {
+  const marker = L.marker([event.latitude, event.longitude]);
+  markers.addLayer(marker);
+});
+
+map.addLayer(markers);
+🧩 8. PREVENT DUPLICATE GEOCODING
+
+Already have cache — enforce strictly:
+
+const cached = await db.query(
+  'SELECT * FROM geocode_cache WHERE location=$1',
+  [location]
+);
+
+if (cached.rows.length) return cached.rows[0];
+🧩 9. USER LOCATION (OPTIONAL BUT HIGH VALUE)
+navigator.geolocation.getCurrentPosition(pos => {
+  const { latitude, longitude } = pos.coords;
+  map.setView([latitude, longitude], 10);
+});
+🧩 10. FINAL SYSTEM REQUIREMENTS
+
+After implementation:
+
+✅ Map renders only once
+✅ No infinite repeating tiles
+✅ Radius filtering works (10 / 25 / 50 km)
+✅ Events correctly mapped
+✅ Date input works
+✅ Unstop scraper works reliably
+✅ New platforms integrated
+✅ No duplicate geocoding
+✅ Markers clustered for performance
+
+⚠️ NON-NEGOTIABLE RULES
+DO NOT use Google Maps / Mapbox
+DO NOT spam Nominatim
+MUST use caching
+MUST use Playwright for dynamic sites
+🚀 FINAL EXPECTED OUTPUT
+
+A stable production-ready event map system with:
+
+Accurate markers
+Multi-source scraping
+Location intelligence
+Clean UI behavior

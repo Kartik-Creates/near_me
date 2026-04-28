@@ -121,6 +121,63 @@ paths:
               schema:
                 $ref: "#/components/schemas/EventListResponse"
 
+  /events/nearby:
+    get:
+      operationId: listNearbyEvents
+      tags: [events]
+      summary: List events within a radius of a point (haversine SQL)
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: radius
+          in: query
+          required: false
+          description: Radius in kilometers. Defaults to 25.
+          schema:
+            type: number
+            minimum: 0.1
+            maximum: 20000
+            default: 25
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [hackathon, webinar, workshop, all]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        "200":
+          description: Nearby events with computed distance (km)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NearbyEventsResponse"
+        "400":
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
   /events/{id}:
     get:
       operationId: getEvent
@@ -398,6 +455,37 @@ components:
             $ref: "#/components/schemas/Event"
         total:
           type: integer
+
+    NearbyEvent:
+      allOf:
+        - $ref: "#/components/schemas/Event"
+        - type: object
+          required: [distanceKm]
+          properties:
+            distanceKm:
+              type: number
+              description: Great-circle distance from the query point in kilometers.
+
+    NearbyEventsResponse:
+      type: object
+      required: [events, total, center, radiusKm]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/NearbyEvent"
+        total:
+          type: integer
+        center:
+          type: object
+          required: [lat, lng]
+          properties:
+            lat:
+              type: number
+            lng:
+              type: number
+        radiusKm:
+          type: number
 
     PlatformCount:
       type: object

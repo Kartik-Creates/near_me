@@ -48,8 +48,21 @@ all sources every 8 hours.
 - The map page supports a **Near me** mode: it requests browser
   geolocation, drops a pulsing user marker, draws a radius circle, and
   filters / sorts events client-side via the haversine formula. Radius
-  is selectable (50 / 100 / 250 / 500 / 1000 km / any). A side panel
-  lists the 5 closest events.
+  is selectable (10 / 25 / 50 / 100 / 250 / 500 / 1000 km / any). A side
+  panel lists the 5 closest events.
+- The map clamps to a single world copy (`noWrap`, `maxBounds`,
+  `minZoom: 2`, `maxZoom: 18`) so users cannot scroll into infinite
+  repeated tiles.
+- Markers are rendered through a `leaflet.markercluster` group for
+  performance: nearby points collapse into a numbered cluster bubble
+  that expands on click / zoom. Popups are HTML strings (not React) so
+  they survive being re-mounted by the cluster engine.
+- `GET /api/events/nearby?lat&lng&radius&type&limit` runs the
+  haversine distance formula in PostgreSQL via a subquery and returns
+  events sorted by `distanceKm` ascending. Used as the canonical
+  server-side "near me" query (the map currently still does the
+  filtering client-side because it already has all geocoded events
+  loaded for clustering).
 
 ## Scraping
 

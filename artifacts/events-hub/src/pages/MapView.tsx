@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -9,6 +9,9 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster/dist/MarkerCluster.css";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+import "leaflet.markercluster";
 import { Link } from "wouter";
 import { useListEvents } from "@workspace/api-client-react";
 import { Header } from "@/components/layout/Header";
@@ -26,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import {
   MapPin,
   AlertCircle,
-  ExternalLink,
   Navigation,
   LocateFixed,
   X,
@@ -68,12 +70,20 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 const RADIUS_OPTIONS = [
+  { label: "10 km", value: 10 },
+  { label: "25 km", value: 25 },
   { label: "50 km", value: 50 },
   { label: "100 km", value: 100 },
   { label: "250 km", value: 250 },
   { label: "500 km", value: 500 },
   { label: "1000 km", value: 1000 },
   { label: "Any distance", value: 0 },
+];
+
+// World bounds — used to prevent panning into infinite copies of the map.
+const WORLD_BOUNDS: L.LatLngBoundsExpression = [
+  [-85, -180],
+  [85, 180],
 ];
 
 function haversineKm(
@@ -91,6 +101,17 @@ function haversineKm(
   const h =
     sinDLat * sinDLat + Math.cos(lat1) * Math.cos(lat2) * sinDLon * sinDLon;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function MapBoundsLock() {
+  const map = useMap();
+  useEffect(() => {
+    map.setMaxBounds(WORLD_BOUNDS);
+    map.options.maxBoundsViscosity = 1.0;
+    map.setMinZoom(2);
+    map.setMaxZoom(18);
+  }, [map]);
+  return null;
 }
 
 function FitBounds({
@@ -111,12 +132,13 @@ function FitBounds({
     if (user) {
       points.push([user.lat, user.lon]);
       if (radiusKm > 0) {
-        const circle = L.circle([user.lat, user.lon], {
-          radius: radiusKm * 1000,
-        });
-        const cb = circle.getBounds();
-        points.push([cb.getNorth(), cb.getEast()]);
-        points.push([cb.getSouth(), cb.getWest()]);
+        // Estimate the bounding box of the circle analytically — calling
+        // L.circle().getBounds() requires the circle to be attached to a map.
+        const latDelta = radiusKm / 111;
+        const cosLat = Math.cos((user.lat * Math.PI) / 180);
+        const lonDelta = radiusKm / (111 * Math.max(0.01, cosLat));
+        points.push([user.lat + latDelta, user.lon + lonDelta]);
+        points.push([user.lat - latDelta, user.lon - lonDelta]);
       }
     }
     if (points.length === 0) return;
@@ -187,6 +209,90 @@ const userIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
+/** Renders all event markers inside a leaflet.markercluster group. */
+function ClusteredEventMarkers({ events }: { events: MarkerEvent[] }) {
+  const map = useMap();
+  const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
+
+  useEffect(() => {
+    // Create cluster group lazily and only once
+    const group = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,
+      maxClusterRadius: 60,
+      chunkedLoading: true,
+      disableClusteringAtZoom: 12,
+    });
+    clusterRef.current = group;
+    map.addLayer(group);
+    return () => {
+      map.removeLayer(group);
+      clusterRef.current = null;
+    };
+  }, [map]);
+
+  useEffect(() => {
+    const group = clusterRef.current;
+    if (!group) return;
+    group.clearLayers();
+    for (const event of events) {
+      const marker = L.marker([event.latitude, event.longitude], {
+        icon: coloredIcon(event.type),
+      });
+      const distanceHtml =
+        event.distanceKm !== undefined
+          ? `<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #2563eb;">
+              ${event.distanceKm < 10 ? event.distanceKm.toFixed(1) : Math.round(event.distanceKm)} km
+            </span>`
+          : "";
+      const locationHtml = event.location
+        ? `<div style="font-size: 12px; color: #4b5563; margin-top: 4px;">${escapeHtml(event.location)}</div>`
+        : "";
+      const organizerHtml = event.organizer
+        ? `<div style="font-size: 11px; color: #6b7280; font-family: 'JetBrains Mono', monospace; margin-top: 2px;">by ${escapeHtml(event.organizer)}</div>`
+        : "";
+      const color = TYPE_COLORS[event.type] ?? TYPE_COLORS.other;
+      const popupHtml = `
+        <div style="min-width: 220px;">
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+            <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${color};"></span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280;">
+              ${event.type}
+            </span>
+            <span style="margin-left: auto;">${distanceHtml}</span>
+          </div>
+          <div style="font-weight: 700; font-size: 14px; line-height: 1.3; color: #111827;">
+            ${escapeHtml(event.title)}
+          </div>
+          ${locationHtml}
+          ${organizerHtml}
+          <div style="display: flex; gap: 10px; margin-top: 8px;">
+            <a href="/events/${event.id}" style="font-size: 12px; font-weight: 600; color: #06b6d4; text-decoration: none;">Details</a>
+            <a href="${escapeAttr(event.url)}" target="_blank" rel="noreferrer noopener" style="font-size: 12px; font-weight: 600; color: #06b6d4; text-decoration: none;">Open ↗</a>
+          </div>
+        </div>
+      `;
+      marker.bindPopup(popupHtml);
+      group.addLayer(marker);
+    }
+  }, [events]);
+
+  return null;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeAttr(value: string): string {
+  return escapeHtml(value);
+}
+
 export default function MapView() {
   const [typeFilter, setTypeFilter] = useState<
     "all" | "hackathon" | "webinar" | "workshop"
@@ -198,7 +304,7 @@ export default function MapView() {
   } | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
-  const [radiusKm, setRadiusKm] = useState<number>(250);
+  const [radiusKm, setRadiusKm] = useState<number>(50);
 
   const { data, isLoading, isError } = useListEvents({
     withCoords: true,
@@ -211,7 +317,13 @@ export default function MapView() {
     return data.events
       .filter(
         (e): e is typeof e & { latitude: number; longitude: number } =>
-          typeof e.latitude === "number" && typeof e.longitude === "number",
+          typeof e.latitude === "number" &&
+          typeof e.longitude === "number" &&
+          // Sanity-check coordinates (haversine breaks on out-of-range values)
+          e.latitude >= -90 &&
+          e.latitude <= 90 &&
+          e.longitude >= -180 &&
+          e.longitude <= 180,
       )
       .map((e) => ({
         id: e.id,
@@ -402,13 +514,21 @@ export default function MapView() {
                 <MapContainer
                   center={[20.5937, 78.9629]}
                   zoom={3}
+                  minZoom={2}
+                  maxZoom={18}
                   scrollWheelZoom
+                  worldCopyJump={false}
+                  maxBounds={WORLD_BOUNDS}
+                  maxBoundsViscosity={1.0}
                   style={{ height: "100%", width: "100%" }}
                 >
                   <TileLayer
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    noWrap
+                    bounds={WORLD_BOUNDS}
                   />
+                  <MapBoundsLock />
                   <FitBounds
                     events={visibleMarkers}
                     user={userLocation}
@@ -448,69 +568,7 @@ export default function MapView() {
                     />
                   )}
 
-                  {visibleMarkers.map((event) => (
-                    <Marker
-                      key={event.id}
-                      position={[event.latitude, event.longitude]}
-                      icon={coloredIcon(event.type)}
-                    >
-                      <Popup>
-                        <div className="min-w-[220px] space-y-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="inline-block w-2 h-2 rounded-full"
-                              style={{
-                                background:
-                                  TYPE_COLORS[event.type] ?? TYPE_COLORS.other,
-                              }}
-                            />
-                            <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
-                              {event.type}
-                            </span>
-                            {event.distanceKm !== undefined && (
-                              <span className="text-[10px] font-mono text-blue-600 ml-auto inline-flex items-center gap-1">
-                                <Navigation className="w-2.5 h-2.5" />
-                                {event.distanceKm < 10
-                                  ? event.distanceKm.toFixed(1)
-                                  : Math.round(event.distanceKm)}{" "}
-                                km
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-bold text-sm leading-tight text-gray-900">
-                            {event.title}
-                          </div>
-                          {event.location && (
-                            <div className="text-xs text-gray-600 flex items-start gap-1">
-                              <MapPin className="w-3 h-3 mt-0.5 shrink-0" />
-                              <span>{event.location}</span>
-                            </div>
-                          )}
-                          {event.organizer && (
-                            <div className="text-xs text-gray-500 font-mono">
-                              by {event.organizer}
-                            </div>
-                          )}
-                          <div className="flex gap-2 pt-1">
-                            <Link
-                              href={`/events/${event.id}`}
-                              className="text-xs font-semibold text-primary hover:underline"
-                            >
-                              Details
-                            </Link>
-                            <a
-                              href={event.url}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
-                            >
-                              Open <ExternalLink className="w-3 h-3" />
-                            </a>
-                          </div>
-                        </div>
-                      </Popup>
-                    </Marker>
-                  ))}
+                  <ClusteredEventMarkers events={visibleMarkers} />
                 </MapContainer>
               </div>
             )}
@@ -595,7 +653,7 @@ export default function MapView() {
                         Near me
                       </span>{" "}
                       to see the closest events to your location and filter by
-                      radius.
+                      radius. Markers are clustered for performance.
                     </p>
                   </div>
                 )}

@@ -91,6 +91,86 @@ export const ListEventsResponse = zod.object({
 });
 
 /**
+ * @summary List events within a radius of a point (haversine SQL)
+ */
+export const listNearbyEventsQueryLatMin = -90;
+export const listNearbyEventsQueryLatMax = 90;
+
+export const listNearbyEventsQueryLngMin = -180;
+export const listNearbyEventsQueryLngMax = 180;
+
+export const listNearbyEventsQueryRadiusDefault = 25;
+export const listNearbyEventsQueryRadiusMin = 0.1;
+export const listNearbyEventsQueryRadiusMax = 20000;
+
+export const listNearbyEventsQueryLimitDefault = 200;
+export const listNearbyEventsQueryLimitMax = 500;
+
+export const ListNearbyEventsQueryParams = zod.object({
+  lat: zod.coerce
+    .number()
+    .min(listNearbyEventsQueryLatMin)
+    .max(listNearbyEventsQueryLatMax),
+  lng: zod.coerce
+    .number()
+    .min(listNearbyEventsQueryLngMin)
+    .max(listNearbyEventsQueryLngMax),
+  radius: zod.coerce
+    .number()
+    .min(listNearbyEventsQueryRadiusMin)
+    .max(listNearbyEventsQueryRadiusMax)
+    .default(listNearbyEventsQueryRadiusDefault)
+    .describe("Radius in kilometers. Defaults to 25."),
+  type: zod.enum(["hackathon", "webinar", "workshop", "all"]).optional(),
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listNearbyEventsQueryLimitMax)
+    .default(listNearbyEventsQueryLimitDefault),
+});
+
+export const ListNearbyEventsResponse = zod.object({
+  events: zod.array(
+    zod
+      .object({
+        id: zod.number(),
+        title: zod.string(),
+        platform: zod.string(),
+        type: zod.enum(["hackathon", "webinar", "workshop", "other"]),
+        url: zod.string(),
+        image: zod.string().nullish(),
+        startDate: zod.string().nullish(),
+        endDate: zod.string().nullish(),
+        mode: zod.enum(["online", "offline", "hybrid", "unknown"]),
+        tags: zod.array(zod.string()),
+        organizer: zod.string().nullish(),
+        location: zod.string().nullish(),
+        latitude: zod.number().nullish(),
+        longitude: zod.number().nullish(),
+        prize: zod.string().nullish(),
+        description: zod.string().nullish(),
+        createdAt: zod.string(),
+        updatedAt: zod.string(),
+      })
+      .and(
+        zod.object({
+          distanceKm: zod
+            .number()
+            .describe(
+              "Great-circle distance from the query point in kilometers.",
+            ),
+        }),
+      ),
+  ),
+  total: zod.number(),
+  center: zod.object({
+    lat: zod.number(),
+    lng: zod.number(),
+  }),
+  radiusKm: zod.number(),
+});
+
+/**
  * @summary Get a single event by ID
  */
 export const GetEventParams = zod.object({

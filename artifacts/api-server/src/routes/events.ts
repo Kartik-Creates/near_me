@@ -109,6 +109,107 @@ router.post("/events", async (req, res): Promise<void> => {
   }
 });
 
+router.get("/events/nearby", async (req, res): Promise<void> => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const radius =
+    req.query.radius !== undefined ? Number(req.query.radius) : 25;
+  const limit = req.query.limit !== undefined ? Number(req.query.limit) : 200;
+  const typeRaw =
+    typeof req.query.type === "string" ? req.query.type : undefined;
+
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    res.status(400).json({ message: "lat must be between -90 and 90" });
+    return;
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    res.status(400).json({ message: "lng must be between -180 and 180" });
+    return;
+  }
+  if (!Number.isFinite(radius) || radius <= 0 || radius > 20000) {
+    res.status(400).json({ message: "radius must be between 0 and 20000 km" });
+    return;
+  }
+  if (!Number.isFinite(limit) || limit < 1 || limit > 500) {
+    res.status(400).json({ message: "limit must be between 1 and 500" });
+    return;
+  }
+  const allowedTypes = ["hackathon", "webinar", "workshop", "all"] as const;
+  const type =
+    typeRaw && (allowedTypes as readonly string[]).includes(typeRaw)
+      ? (typeRaw as (typeof allowedTypes)[number])
+      : undefined;
+
+  const typeFilter =
+    type && type !== "all" ? sql`AND type = ${type}` : sql``;
+
+  const rows = await db.execute(sql`
+    SELECT * FROM (
+      SELECT
+        events.*,
+        (
+          6371 * acos(
+            LEAST(1.0, GREATEST(-1.0,
+              cos(radians(${lat})) *
+              cos(radians(latitude)) *
+              cos(radians(longitude) - radians(${lng})) +
+              sin(radians(${lat})) *
+              sin(radians(latitude))
+            ))
+          )
+        ) AS distance_km
+      FROM ${eventsTable}
+      WHERE latitude IS NOT NULL
+        AND longitude IS NOT NULL
+        AND latitude BETWEEN -90 AND 90
+        AND longitude BETWEEN -180 AND 180
+        ${typeFilter}
+    ) AS sub
+    WHERE distance_km <= ${radius}
+    ORDER BY distance_km ASC
+    LIMIT ${limit}
+  `);
+
+  // drizzle returns { rows: ... } for raw queries
+  const list = (rows as unknown as { rows: Record<string, unknown>[] }).rows ??
+    (rows as unknown as Record<string, unknown>[]);
+
+  const events = list.map((row) => {
+    const e = row as Record<string, unknown>;
+    const event = {
+      id: e.id as number,
+      title: e.title as string,
+      platform: e.platform as string,
+      type: e.type as string,
+      url: e.url as string,
+      image: (e.image ?? null) as string | null,
+      startDate: e.start_date ? new Date(e.start_date as string) : null,
+      endDate: e.end_date ? new Date(e.end_date as string) : null,
+      mode: e.mode as string,
+      tags: (e.tags ?? []) as string[],
+      organizer: (e.organizer ?? null) as string | null,
+      location: (e.location ?? null) as string | null,
+      latitude: e.latitude as number | null,
+      longitude: e.longitude as number | null,
+      prize: (e.prize ?? null) as string | null,
+      description: (e.description ?? null) as string | null,
+      createdAt: new Date(e.created_at as string),
+      updatedAt: new Date(e.updated_at as string),
+    };
+    return {
+      ...serializeEvent(event),
+      distanceKm: Number(e.distance_km),
+    };
+  });
+
+  res.json({
+    events,
+    total: events.length,
+    center: { lat, lng },
+    radiusKm: radius,
+  });
+});
+
 router.get("/events", async (req, res): Promise<void> => {
   const parsed = ListEventsQueryParams.safeParse(req.query);
   if (!parsed.success) {

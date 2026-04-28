@@ -105,6 +105,23 @@ export interface EventListResponse {
   total: number;
 }
 
+export type NearbyEvent = Event & {
+  /** Great-circle distance from the query point in kilometers. */
+  distanceKm: number;
+};
+
+export type NearbyEventsResponseCenter = {
+  lat: number;
+  lng: number;
+};
+
+export interface NearbyEventsResponse {
+  events: NearbyEvent[];
+  total: number;
+  center: NearbyEventsResponseCenter;
+  radiusKm: number;
+}
+
 export interface PlatformCount {
   platform: string;
   count: number;
@@ -199,6 +216,41 @@ export const ListEventsMode = {
   online: "online",
   offline: "offline",
   hybrid: "hybrid",
+  all: "all",
+} as const;
+
+export type ListNearbyEventsParams = {
+  /**
+   * @minimum -90
+   * @maximum 90
+   */
+  lat: number;
+  /**
+   * @minimum -180
+   * @maximum 180
+   */
+  lng: number;
+  /**
+   * Radius in kilometers. Defaults to 25.
+   * @minimum 0.1
+   * @maximum 20000
+   */
+  radius?: number;
+  type?: ListNearbyEventsType;
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
+};
+
+export type ListNearbyEventsType =
+  (typeof ListNearbyEventsType)[keyof typeof ListNearbyEventsType];
+
+export const ListNearbyEventsType = {
+  hackathon: "hackathon",
+  webinar: "webinar",
+  workshop: "workshop",
   all: "all",
 } as const;
 

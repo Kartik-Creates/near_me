@@ -32,7 +32,15 @@ type UnstopResponse = {
 function buildUrl(opp: UnstopOpportunity): string | null {
   if (opp.public_url && opp.public_url.startsWith("https://"))
     return opp.public_url;
-  if (opp.seo_url) return `https://unstop.com/o/${opp.seo_url}`;
+  if (opp.seo_url) {
+    // seo_url may be either a relative slug ("hackathons/foo-bar-1234")
+    // or already a full https URL — never double-prefix.
+    if (opp.seo_url.startsWith("https://")) return opp.seo_url;
+    if (opp.seo_url.startsWith("http://"))
+      return opp.seo_url.replace(/^http:\/\//, "https://");
+    const slug = opp.seo_url.replace(/^\/+/, "");
+    return `https://unstop.com/${slug}`;
+  }
   return null;
 }
 
