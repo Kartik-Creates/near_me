@@ -4,6 +4,7 @@ import {
   text,
   timestamp,
   integer,
+  doublePrecision,
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -25,6 +26,8 @@ export const eventsTable = pgTable(
     tags: text("tags").array().notNull().default([]),
     organizer: text("organizer"),
     location: text("location"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     prize: text("prize"),
     description: text("description"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -70,3 +73,19 @@ export const insertScrapeJobSchema = createInsertSchema(scrapeJobsTable).omit({
 });
 export type InsertScrapeJob = z.infer<typeof insertScrapeJobSchema>;
 export type ScrapeJob = typeof scrapeJobsTable.$inferSelect;
+
+export const geocodeCacheTable = pgTable(
+  "geocode_cache",
+  {
+    id: serial("id").primaryKey(),
+    location: text("location").notNull(),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [uniqueIndex("geocode_cache_location_unique").on(table.location)],
+);
+
+export type GeocodeCacheEntry = typeof geocodeCacheTable.$inferSelect;

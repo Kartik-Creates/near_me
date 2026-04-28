@@ -92,6 +92,12 @@ paths:
           required: false
           schema:
             type: string
+        - name: withCoords
+          in: query
+          required: false
+          description: If true, only return events that have latitude/longitude.
+          schema:
+            type: boolean
         - name: limit
           in: query
           required: false
@@ -362,6 +368,14 @@ components:
           nullable: true
         location:
           type: string
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
           nullable: true
         prize:
           type: string

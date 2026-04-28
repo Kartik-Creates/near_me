@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, eventsTable, type InsertEvent } from "@workspace/db";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
 import {
   CreateEventBody,
   GetEventParams,
@@ -10,6 +10,7 @@ import {
 } from "@workspace/api-zod";
 import { isValidUrl } from "../lib/validation";
 import { logger } from "../lib/logger";
+import { geocodeLocation } from "../lib/geocode";
 
 const router: IRouter = Router();
 
@@ -73,6 +74,22 @@ router.post("/events", async (req, res): Promise<void> => {
       return;
     }
     logger.info({ id: created.id, url: created.url }, "Manual event created");
+    if (created.location) {
+      void geocodeLocation(created.location)
+        .then(async (coords) => {
+          if (!coords) return;
+          await db
+            .update(eventsTable)
+            .set({
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+            })
+            .where(eq(eventsTable.id, created.id));
+        })
+        .catch((err) =>
+          logger.warn({ err, id: created.id }, "Geocode for new event failed"),
+        );
+    }
     res.status(201).json(GetEventResponse.parse(serializeEvent(created)));
   } catch (err) {
     const code = (err as { code?: string; cause?: { code?: string } })?.code ??
@@ -99,7 +116,8 @@ router.get("/events", async (req, res): Promise<void> => {
     return;
   }
 
-  const { type, platform, mode, tag, search, limit, offset } = parsed.data;
+  const { type, platform, mode, tag, search, withCoords, limit, offset } =
+    parsed.data;
 
   const conditions = [];
   if (type && type !== "all") conditions.push(eq(eventsTable.type, type));
@@ -114,6 +132,10 @@ router.get("/events", async (req, res): Promise<void> => {
     const orgMatch = ilike(eventsTable.organizer, term);
     const orCondition = or(titleMatch, orgMatch);
     if (orCondition) conditions.push(orCondition);
+  }
+  if (withCoords) {
+    conditions.push(isNotNull(eventsTable.latitude));
+    conditions.push(isNotNull(eventsTable.longitude));
   }
 
   const where =
@@ -188,6 +210,8 @@ function serializeEvent(event: typeof eventsTable.$inferSelect) {
     tags: event.tags ?? [],
     organizer: event.organizer,
     location: event.location,
+    latitude: event.latitude,
+    longitude: event.longitude,
     prize: event.prize,
     description: event.description,
     createdAt: event.createdAt.toISOString(),

@@ -12,7 +12,8 @@ all sources every 8 hours.
 ## Artifacts
 
 - `artifacts/events-hub` — React + Vite frontend (web), preview path `/`.
-  Pages: Home, Browse (filterable grid), EventDetail, ScrapeControl.
+  Pages: Home, Browse (filterable grid), EventDetail, MapView (Leaflet
+  + OpenStreetMap), ScrapeControl, AddEvent.
 - `artifacts/api-server` — Express 5 API server (`/api`).
   Handles events, stats aggregates, and scrape job orchestration.
 - `artifacts/mockup-sandbox` — design mockup sandbox.
@@ -29,6 +30,21 @@ all sources every 8 hours.
 - **Frontend**: React + Vite + Tailwind + shadcn/ui + framer-motion +
   TanStack Query (via generated hooks)
 - **Build**: esbuild (CJS bundle for the API server)
+
+## Geocoding
+
+- `eventsTable` has nullable `latitude` / `longitude` (double precision)
+  columns; `geocodeCacheTable` stores per-location results to avoid
+  hammering Nominatim.
+- `artifacts/api-server/src/lib/geocode.ts` calls
+  OpenStreetMap Nominatim with a 1.1s throttle and User-Agent header,
+  caches both hits and misses (null result is also cached).
+- After every scrape (manual or scheduled), `geocodePendingEvents()`
+  picks up to 25 events with a `location` but no coordinates and
+  back-fills them. Manually-created events trigger a single geocode in
+  the background as well.
+- `GET /api/events?withCoords=true` filters to events that have lat/lng,
+  used by the map page.
 
 ## Scraping
 

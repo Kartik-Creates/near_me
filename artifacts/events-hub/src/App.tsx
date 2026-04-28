@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import Home from "@/pages/Home";
 import Browse from "@/pages/Browse";
 import EventDetail from "@/pages/EventDetail";
+import MapView from "@/pages/MapView";
 import ScrapeControl from "@/pages/ScrapeControl";
 import AddEvent from "@/pages/AddEvent";
 import NotFound from "@/pages/not-found";
@@ -21,6 +22,7 @@ function Router() {
       <Route path="/events" component={Browse} />
       <Route path="/events/new" component={AddEvent} />
       <Route path="/events/:id" component={EventDetail} />
+      <Route path="/map" component={MapView} />
       <Route path="/scrape" component={ScrapeControl} />
       <Route component={NotFound} />
     </Switch>

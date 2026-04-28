@@ -92,6 +92,8 @@ export interface Event {
   tags: string[];
   organizer?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   prize?: string | null;
   description?: string | null;
   createdAt: string;
@@ -165,6 +167,10 @@ export type ListEventsParams = {
   mode?: ListEventsMode;
   tag?: string;
   search?: string;
+  /**
+   * If true, only return events that have latitude/longitude.
+   */
+  withCoords?: boolean;
   /**
    * @minimum 1
    * @maximum 200

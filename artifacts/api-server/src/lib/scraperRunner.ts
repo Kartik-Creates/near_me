@@ -1,5 +1,5 @@
 import { db, eventsTable, scrapeJobsTable } from "@workspace/db";
-import { sql, and, or, isNull, eq, notLike } from "drizzle-orm";
+import { sql, and, or, isNull, eq, notLike, isNotNull } from "drizzle-orm";
 import type { InsertEvent, ScrapeJob } from "@workspace/db";
 import { logger } from "./logger";
 import { scrapers, findScraper } from "../scrapers";
@@ -7,6 +7,7 @@ import {
   crossPlatformDedupe,
   type ScraperBatch,
 } from "./crossPlatformDedupe";
+import { geocodeLocation } from "./geocode";
 
 async function upsertEvents(events: InsertEvent[]): Promise<number> {
   if (events.length === 0) return 0;
@@ -33,6 +34,51 @@ async function upsertEvents(events: InsertEvent[]): Promise<number> {
     })
     .returning({ id: eventsTable.id });
   return result.length;
+}
+
+const GEOCODE_BATCH_LIMIT = 25;
+
+export async function geocodePendingEvents(): Promise<void> {
+  const pending = await db
+    .select({
+      id: eventsTable.id,
+      location: eventsTable.location,
+    })
+    .from(eventsTable)
+    .where(
+      and(
+        isNotNull(eventsTable.location),
+        isNull(eventsTable.latitude),
+        isNull(eventsTable.longitude),
+      ),
+    )
+    .limit(GEOCODE_BATCH_LIMIT);
+
+  if (pending.length === 0) return;
+
+  logger.info({ count: pending.length }, "Geocoding pending event locations");
+
+  let updated = 0;
+  for (const row of pending) {
+    if (!row.location) continue;
+    try {
+      const coords = await geocodeLocation(row.location);
+      if (coords) {
+        await db
+          .update(eventsTable)
+          .set({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+          })
+          .where(eq(eventsTable.id, row.id));
+        updated += 1;
+      }
+    } catch (err) {
+      logger.warn({ err, id: row.id }, "Geocoding failed for event");
+    }
+  }
+
+  logger.info({ updated, attempted: pending.length }, "Geocoding pass complete");
 }
 
 export async function cleanupInvalidEvents(): Promise<number> {
@@ -105,6 +151,9 @@ export async function runScraper(source: string): Promise<ScrapeJob> {
     logger.info(
       { source, found: events.length, upserted },
       "Scrape job complete",
+    );
+    void geocodePendingEvents().catch((err) =>
+      logger.error({ err }, "Background geocoding failed"),
     );
     return updated ?? job;
   } catch (err) {
@@ -206,5 +255,10 @@ export async function runAllScrapers(): Promise<ScrapeJob[]> {
     },
     "Full scrape run complete",
   );
+
+  void geocodePendingEvents().catch((err) =>
+    logger.error({ err }, "Background geocoding failed"),
+  );
+
   return finalJobs;
 }

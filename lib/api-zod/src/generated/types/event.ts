@@ -21,6 +21,8 @@ export interface Event {
   tags: string[];
   organizer?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   prize?: string | null;
   description?: string | null;
   createdAt: string;

@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { useHealthCheck } from "@workspace/api-client-react";
-import { Zap, Plus } from "lucide-react";
+import { Zap, Plus, Map as MapIcon } from "lucide-react";
 
 export function Header() {
   const { data: health } = useHealthCheck();
@@ -24,6 +24,13 @@ export function Header() {
               className="text-sm font-medium text-muted-foreground hover:text-foreground px-3 py-2 rounded-md hover:bg-secondary/50 transition-colors"
             >
               Browse
+            </Link>
+            <Link
+              href="/map"
+              className="text-sm font-medium text-muted-foreground hover:text-foreground px-3 py-2 rounded-md hover:bg-secondary/50 transition-colors inline-flex items-center gap-1.5"
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              Map
             </Link>
             <Link
               href="/scrape"
